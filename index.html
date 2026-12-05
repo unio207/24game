@@ -37,37 +37,38 @@
 
   /* run screen */
   #hud { display: flex; justify-content: space-between; font-size: 22px; font-variant-numeric: tabular-nums; }
-  #board { margin-top: 24px; padding: 70px 0 24px; border-radius: 12px; }
+  #board { margin-top: 24px; padding: 76px 0 24px; border-radius: 12px; }
   #slots, #ops { display: flex; justify-content: center; gap: 20px; }
   #ops { margin-top: 28px; }
   .cell { text-align: center; }
   .cell .key { margin-top: 8px; font: 14px ui-monospace, Menlo, Consolas, monospace; color: #888; }
-  .slot { position: relative; width: 130px; height: 160px; border-radius: 10px; }
+  .slot { position: relative; width: 130px; height: 182px; border-radius: 12px; transition: transform 0.08s ease-out; }
   .slot.empty { border: 2px dashed #ccc; }
-  .slot.sel { outline: 4px solid #2a6fdb; outline-offset: 3px; }
+  .slot.sel { outline: 4px solid #2a6fdb; outline-offset: 3px; transform: translateY(-12px); }
   .card {
-    position: relative; overflow: hidden;
-    width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
-    background: #fff; border: 1px solid #999; border-radius: 10px; box-shadow: 0 2px 5px rgba(0,0,0,.18);
-    font: 700 44px Georgia, "Times New Roman", serif; font-variant-numeric: lining-nums tabular-nums;
+    position: relative; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
+    background: #fff; border-radius: 12px; box-shadow: 0 2px 4px rgba(0,0,0,.2), 0 10px 20px rgba(0,0,0,.16);
+    font-variant-numeric: lining-nums tabular-nums;
   }
-  .red { color: #d12d2d; }
-  .black { color: #1a1a1a; }
+  .red { color: #cf2a36; }
+  .black { color: #20232a; }
   .corner {
     position: absolute; display: flex; flex-direction: column; align-items: center;
-    font: 700 20px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-size: 19px; font-weight: 700; line-height: 1; letter-spacing: -0.5px;
   }
   .corner i, .mini i { font-style: normal; }
-  .corner i { font-size: 16px; margin-top: 2px; }
-  .corner.tl { top: 8px; left: 8px; }
-  .corner.br { bottom: 8px; right: 8px; transform: rotate(180deg); }
-  .pip { position: absolute; font: 130px/1 system-ui, sans-serif; opacity: 0.13; }
-  .num { position: relative; font-size: 68px; line-height: 1; letter-spacing: -2px; }
-  .slot.wrong .card { border: 2px solid #c0392b; color: #c0392b; }
+  .corner i { font-size: 15px; margin-top: 3px; }
+  .corner.tl { top: 9px; left: 9px; }
+  .corner.br { bottom: 9px; right: 9px; transform: rotate(180deg); }
+  .num { font-size: 76px; font-weight: 900; line-height: 1; letter-spacing: -4px; transform: skewX(-3deg); }
+  .num.two { font-size: 66px; }
+  .num.res { font-size: 54px; letter-spacing: -1px; }
+  .num.res.long { font-size: 44px; }
+  .slot.wrong .card { color: #c0392b; box-shadow: 0 0 0 3px #c0392b, 0 10px 20px rgba(0,0,0,.16); }
   .fan { position: absolute; left: 0; right: 0; top: -46px; display: flex; justify-content: center; z-index: 1; }
   .mini {
     width: 32px; height: 42px; margin-left: -18px; display: flex; flex-direction: column; align-items: center; justify-content: center;
-    background: #fff; border: 1px solid #999; border-radius: 5px; box-shadow: 0 1px 2px rgba(0,0,0,.2);
+    background: #fff; border-radius: 5px; box-shadow: 0 1px 3px rgba(0,0,0,.3);
     font-size: 14px; line-height: 1; font-weight: 700; transform-origin: 50% 140%;
   }
   .mini i { font-size: 11px; }
@@ -390,7 +391,7 @@ function animate(cls) {
   el.classList.add(cls);
 }
 
-// Card face: classic corner indices (A J Q K for 1 11 12 13), with the numeric value large in the centre over a faint pip.
+// Card face: classic corner indices (A J Q K for 1 11 12 13), with the numeric value large in the centre.
 const RANKS = { 1: 'A', 11: 'J', 12: 'Q', 13: 'K' };
 const GLYPHS = { S: '\u2660\uFE0E', H: '\u2665\uFE0E', D: '\u2666\uFE0E', C: '\u2663\uFE0E' };
 function renderCard(card, mini) {
@@ -398,8 +399,8 @@ function renderCard(card, mini) {
   const index = (RANKS[card.value] || card.value) + '<i>' + GLYPHS[card.suit] + '</i>';
   el.className = (mini ? 'mini ' : 'card ') + (card.suit === 'H' || card.suit === 'D' ? 'red' : 'black');
   el.innerHTML = mini ? index
-    : '<div class="corner tl">' + index + '</div><div class="pip">' + GLYPHS[card.suit] + '</div>' +
-      '<div class="num">' + card.value + '</div><div class="corner br">' + index + '</div>';
+    : '<div class="corner tl">' + index + '</div><div class="num' + (card.value > 9 ? ' two' : '') + '">' + card.value +
+      '</div><div class="corner br">' + index + '</div>';
   return el;
 }
 
@@ -417,8 +418,8 @@ function renderSlot(el, slot, selected, wrong) {
     fan.appendChild(mini);
   });
   const result = document.createElement('div');
-  result.className = 'card';
-  result.textContent = slot.value;
+  result.className = 'card black';
+  result.innerHTML = '<div class="num res' + (slot.value > 999 ? ' long' : '') + '">' + slot.value + '</div>';
   el.appendChild(fan);
   el.appendChild(result);
 }
