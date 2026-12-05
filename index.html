@@ -5,8 +5,21 @@
 <title>24 Trainer</title>
 <style>
   * { box-sizing: border-box; }
+  :root {
+    --bg: #f4f4f1; --fg: #222; --muted: #777; --label: #555; --panel: #fff; --line: #aaa; --empty: #ccc;
+    --accent: #2a6fdb; --accent-fg: #fff; --card: #fff; --flash: #7fdc8c;
+  }
+  :root[data-theme="dark"] {
+    --bg: #14171c; --fg: #e6e8eb; --muted: #8b929c; --label: #a3a9b3; --panel: #232830; --line: #4a515c; --empty: #3a404a;
+    --accent: #4cc2ff; --accent-fg: #0b1220; --card: #f1f1ee; --flash: #2f8f4e;
+  }
+  :root[data-theme="table"] {
+    --bg: radial-gradient(ellipse at 50% 30%, #2a7d58, #17523a) fixed; --fg: #f3f6f1; --muted: #b7d3c4; --label: #cfe3d8;
+    --panel: #175239; --line: #4f927a; --empty: rgba(255,255,255,.3);
+    --accent: #f2c14e; --accent-fg: #23200f; --card: #fff; --flash: #8ff0b0;
+  }
   body {
-    margin: 0; min-height: 100vh; background: #f4f4f1; color: #222;
+    margin: 0; min-height: 100vh; background: var(--bg); color: var(--fg);
     font: 18px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
     display: flex; justify-content: center;
   }
@@ -17,22 +30,22 @@
   kbd {
     display: inline-block; min-width: 26px; padding: 0 6px; text-align: center;
     font: 14px/22px ui-monospace, Menlo, Consolas, monospace;
-    background: #fff; border: 1px solid #aaa; border-bottom-width: 2px; border-radius: 4px;
+    background: var(--panel); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px;
   }
-  .muted { color: #777; }
+  .muted { color: var(--muted); }
 
   /* play screen */
   .opt { display: flex; align-items: center; gap: 12px; margin: 10px 0; }
-  .opt .name { width: 100px; color: #555; }
-  .choice { padding: 2px 10px; border: 1px solid transparent; border-radius: 6px; color: #777; cursor: pointer; user-select: none; }
-  .choice.on { border-color: #222; color: #222; background: #fff; font-weight: 600; }
+  .opt .name { width: 100px; color: var(--label); }
+  .choice { padding: 2px 10px; border: 1px solid transparent; border-radius: 6px; color: var(--muted); cursor: pointer; user-select: none; }
+  .choice.on { border-color: var(--fg); color: var(--fg); background: var(--panel); font-weight: 600; }
   #best, .start { margin-top: 24px; }
   .start { font-size: 20px; }
   #start { cursor: pointer; }
   .keyrow { display: flex; align-items: center; gap: 12px; margin: 8px 0; }
-  .keyrow .name { width: 100px; color: #555; }
+  .keyrow .name { width: 100px; color: var(--label); }
   .bind { cursor: pointer; user-select: none; }
-  .bind.on kbd { border-color: #2a6fdb; color: #2a6fdb; }
+  .bind.on kbd { border-color: var(--accent); color: var(--accent); }
   #keyhelp { margin-top: 8px; font-size: 15px; }
 
   /* run screen */
@@ -41,13 +54,13 @@
   #slots, #ops { display: flex; justify-content: center; gap: 20px; }
   #ops { margin-top: 28px; }
   .cell { text-align: center; }
-  .cell .key { margin-top: 8px; font: 14px ui-monospace, Menlo, Consolas, monospace; color: #888; }
+  .cell .key { margin-top: 8px; font: 14px ui-monospace, Menlo, Consolas, monospace; color: var(--muted); }
   .slot { position: relative; width: 130px; height: 182px; border-radius: 12px; transition: transform 0.08s ease-out; }
-  .slot.empty { border: 2px dashed #ccc; }
-  .slot.sel { outline: 4px solid #2a6fdb; outline-offset: 3px; transform: translateY(-12px); }
+  .slot.empty { border: 2px dashed var(--empty); }
+  .slot.sel { outline: 4px solid var(--accent); outline-offset: 3px; transform: translateY(-12px); }
   .card {
     position: relative; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
-    background: #fff; border-radius: 12px; box-shadow: 0 2px 4px rgba(0,0,0,.2), 0 10px 20px rgba(0,0,0,.16);
+    background: var(--card); border-radius: 12px; box-shadow: 0 2px 4px rgba(0,0,0,.2), 0 10px 20px rgba(0,0,0,.16);
     font-variant-numeric: lining-nums tabular-nums;
   }
   .red { color: #cf2a36; }
@@ -68,21 +81,21 @@
   .fan { position: absolute; left: 0; right: 0; top: -46px; display: flex; justify-content: center; z-index: 1; }
   .mini {
     width: 32px; height: 42px; margin-left: -18px; display: flex; flex-direction: column; align-items: center; justify-content: center;
-    background: #fff; border-radius: 5px; box-shadow: 0 1px 3px rgba(0,0,0,.3);
+    background: var(--card); border-radius: 5px; box-shadow: 0 1px 3px rgba(0,0,0,.3);
     font-size: 14px; line-height: 1; font-weight: 700; transform-origin: 50% 140%;
   }
   .mini i { font-size: 11px; }
   .mini:first-child { margin-left: 0; }
   .op {
     width: 64px; height: 64px; display: flex; align-items: center; justify-content: center;
-    background: #fff; border: 2px solid #999; border-radius: 50%; font-size: 30px;
+    background: var(--panel); border: 2px solid var(--line); border-radius: 50%; font-size: 30px;
   }
-  .op.sel { border-color: #2a6fdb; background: #2a6fdb; color: #fff; }
+  .op.sel { border-color: var(--accent); background: var(--accent); color: var(--accent-fg); }
   #solution { height: 40px; margin-top: 12px; text-align: center; font-size: 24px; font-weight: 600; }
   #runhelp { margin-top: 16px; text-align: center; font-size: 15px; }
   .flash { animation: flash 0.35s ease-out; }
   .shake { animation: shake 0.2s linear; }
-  @keyframes flash { from { background: #7fdc8c; } to { background: transparent; } }
+  @keyframes flash { from { background: var(--flash); } to { background: transparent; } }
   @keyframes shake {
     0%, 100% { transform: translateX(0); } 25% { transform: translateX(-8px); }
     50% { transform: translateX(8px); } 75% { transform: translateX(-4px); }
@@ -102,6 +115,7 @@
   <div class="opt"><span class="name">Range</span><span id="optRange"></span></div>
   <div class="opt"><span class="name">Dealing</span><span id="optDeal"></span></div>
   <div class="opt"><span class="name">Tiers</span><span id="optTiers"></span></div>
+  <div class="opt"><span class="name">Theme</span><span id="optTheme"></span></div>
   <div id="best"></div>
   <div id="start" class="start"><kbd>Enter</kbd> start</div>
   <h2>Keys</h2>
@@ -193,7 +207,8 @@ function formatSolution(e) {
 
 // ---------- settings and storage ----------
 
-const settings = { duration: 120, range: 9, deal: 'random', tiers: [true, true, true] };
+const THEMES = ['light', 'dark', 'table'];
+const settings = { duration: 120, range: 9, deal: 'random', tiers: [true, true, true], theme: 'light' };
 
 function load(key, fallback) {
   try { const v = JSON.parse(localStorage.getItem(key)); return v === null ? fallback : v; } catch (e) { return fallback; }
@@ -208,6 +223,8 @@ function save(key, value) {
   if (s.range === 9 || s.range === 13) settings.range = s.range;
   if (s.deal === 'deck' || s.deal === 'random') settings.deal = s.deal;
   if (Array.isArray(s.tiers) && s.tiers.length === 3 && s.tiers.some(Boolean)) settings.tiers = s.tiers.map(Boolean);
+  if (THEMES.includes(s.theme)) settings.theme = s.theme;
+  document.documentElement.dataset.theme = settings.theme;
 }
 
 let keys = DEFAULT_KEYS.map(k => k.slice());
@@ -467,6 +484,7 @@ function renderPlay() {
   $('optRange').innerHTML = [9, 13].map(r => choice('data-range="' + r + '"', '1 to ' + r, settings.range === r)).join(' ');
   $('optDeal').innerHTML = ['random', 'deck'].map(d => choice('data-deal="' + d + '"', d, settings.deal === d)).join(' ');
   $('optTiers').innerHTML = [0, 1, 2].map(i => choice('data-tier="' + i + '"', i + 1, settings.tiers[i])).join(' ');
+  $('optTheme').innerHTML = THEMES.map(t => choice('data-theme="' + t + '"', t, settings.theme === t)).join(' ');
   $('keys').innerHTML =
     '<div class="keyrow"><span class="name">Slots</span>' + [0, 1, 2, 3].map(i => bind(i, i + 1)).join('') + '</div>' +
     '<div class="keyrow"><span class="name">Operators</span>' + [0, 1, 2, 3].map(i => bind(4 + i, OP_SYMBOLS[i])).join('') + '</div>' +
@@ -512,7 +530,7 @@ function playKey(code, key) {
 }
 
 $('play').addEventListener('click', e => {
-  const el = e.target.closest('[data-duration],[data-range],[data-deal],[data-tier],[data-bind],[data-defaults],#start');
+  const el = e.target.closest('[data-duration],[data-range],[data-deal],[data-tier],[data-theme],[data-bind],[data-defaults],#start');
   if (!el) return;
   const d = el.dataset;
   if (el.id === 'start') { rebinding = null; startRun(); return; }
@@ -522,6 +540,7 @@ $('play').addEventListener('click', e => {
     if (d.duration !== undefined) settings.duration = +d.duration;
     else if (d.range) settings.range = +d.range;
     else if (d.deal) settings.deal = d.deal;
+    else if (d.theme) document.documentElement.dataset.theme = settings.theme = d.theme;
     else if (d.tier) {
       settings.tiers[d.tier] = !settings.tiers[d.tier];
       if (!settings.tiers.some(Boolean)) settings.tiers[d.tier] = true;
