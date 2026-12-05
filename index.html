@@ -295,7 +295,7 @@ function step(i, opIndex, j) {
   run.slots[i] = null;
   run.sel = null;
   run.op = null;
-  if (run.slots.filter(Boolean).length > 1) return;
+  if (run.slots.filter(Boolean).length > 1) { run.sel = j; return; }
   if (value === 24) {
     run.score++;
     logHand('solved');
