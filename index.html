@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>24 Trainer</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: #f4f4f1; color: #222;
+    font: 18px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    display: flex; justify-content: center;
+  }
+  .screen { width: 720px; max-width: 100%; padding: 48px 24px; }
+  [hidden] { display: none !important; }
+  h1 { margin: 0 0 24px; font-size: 32px; }
+  h2 { margin: 28px 0 8px; font-size: 18px; }
+  kbd {
+    display: inline-block; min-width: 26px; padding: 0 6px; text-align: center;
+    font: 14px/22px ui-monospace, Menlo, Consolas, monospace;
+    background: #fff; border: 1px solid #aaa; border-bottom-width: 2px; border-radius: 4px;
+  }
+  .muted { color: #777; }
+
+  /* play screen */
+  .opt { display: flex; align-items: center; gap: 12px; margin: 10px 0; }
+  .opt .name { width: 100px; color: #555; }
+  .choice { padding: 2px 10px; border: 1px solid transparent; border-radius: 6px; color: #777; }
+  .choice.on { border-color: #222; color: #222; background: #fff; font-weight: 600; }
+  #best, #start { margin-top: 24px; }
+  #start { font-size: 20px; }
+  #help { margin-top: 32px; font-size: 15px; }
+
+  /* run screen */
+  #hud { display: flex; justify-content: space-between; font-size: 22px; font-variant-numeric: tabular-nums; }
+  #board { margin-top: 24px; padding: 70px 0 24px; border-radius: 12px; }
+  #slots, #ops { display: flex; justify-content: center; gap: 20px; }
+  #ops { margin-top: 28px; }
+  .cell { text-align: center; }
+  .cell .key { margin-top: 8px; font: 14px ui-monospace, Menlo, Consolas, monospace; color: #888; }
+  .slot { position: relative; width: 130px; height: 160px; border-radius: 10px; }
+  .slot.empty { border: 2px dashed #ccc; }
+  .slot.sel { outline: 4px solid #2a6fdb; outline-offset: 3px; }
+  .card {
+    width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
+    background: #fff; border: 2px solid #222; border-radius: 10px;
+    font-size: 44px; font-weight: 700; font-variant-numeric: tabular-nums;
+  }
+  .slot.wrong .card { border-color: #c0392b; color: #c0392b; }
+  .fan { position: absolute; left: 0; right: 0; top: -46px; display: flex; justify-content: center; z-index: 1; }
+  .mini {
+    width: 32px; height: 42px; margin-left: -18px; display: flex; align-items: center; justify-content: center;
+    background: #fff; border: 1.5px solid #222; border-radius: 5px;
+    font-size: 16px; font-weight: 700; transform-origin: 50% 140%;
+  }
+  .mini:first-child { margin-left: 0; }
+  .op {
+    width: 64px; height: 64px; display: flex; align-items: center; justify-content: center;
+    background: #fff; border: 2px solid #999; border-radius: 50%; font-size: 30px;
+  }
+  .op.sel { border-color: #2a6fdb; background: #2a6fdb; color: #fff; }
+  #solution { height: 40px; margin-top: 12px; text-align: center; font-size: 24px; font-weight: 600; }
+  #runhelp { margin-top: 16px; text-align: center; font-size: 15px; }
+  .flash { animation: flash 0.35s ease-out; }
+  .shake { animation: shake 0.2s linear; }
+  @keyframes flash { from { background: #7fdc8c; } to { background: transparent; } }
+  @keyframes shake {
+    0%, 100% { transform: translateX(0); } 25% { transform: translateX(-8px); }
+    50% { transform: translateX(8px); } 75% { transform: translateX(-4px); }
+  }
+
+  /* results screen */
+  #final { font-size: 56px; font-weight: 700; line-height: 1.1; }
+  #results ul { margin: 0; padding-left: 20px; }
+  #results li { font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+
+<div id="play" class="screen">
+  <h1>24 Trainer</h1>
+  <div class="opt"><span class="name">Duration</span><span id="optDuration"></span><span class="muted">seconds</span></div>
+  <div class="opt"><span class="name">Range</span><span id="optRange"></span></div>
+  <div class="opt"><span class="name">Dealing</span><span id="optDeal"></span></div>
+  <div class="opt"><span class="name">Tiers</span><span id="optTiers"></span></div>
+  <div id="best"></div>
+  <div id="start"><kbd>Enter</kbd> start</div>
+  <div id="help" class="muted">
+    In a run: <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> <kbd>F</kbd> pick a slot,
+    <kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd> <kbd>;</kbd> pick + &minus; &times; &divide;, then a second slot.<br>
+    <kbd>Space</kbd> reset hand, <kbd>H</kbd> skip (costs 1), <kbd>Esc</kbd> quit.
+  </div>
+</div>
+
+<div id="run" class="screen" hidden>
+  <div id="hud"><span id="timer"></span><span id="tier"></span><span id="score"></span></div>
+  <div id="board">
+    <div id="slots"></div>
+    <div id="ops"></div>
+  </div>
+  <div id="solution"></div>
+  <div id="runhelp" class="muted"><kbd>Space</kbd> reset &nbsp; <kbd>H</kbd> skip &nbsp; <kbd>Esc</kbd> quit</div>
+</div>
+
+<div id="results" class="screen" hidden>
+  <div class="muted">Score</div>
+  <div id="final"></div>
+  <div id="resBest"></div>
+  <h2>Skipped</h2>
+  <ul id="resSkipped"></ul>
+  <h2>Slowest solved</h2>
+  <ul id="resSlowest"></ul>
+  <div id="start"><kbd>Enter</kbd> replay &nbsp; <kbd>Esc</kbd> settings</div>
+</div>
+
+<script>
+'use strict';
+
+const SUITS = ['S', 'H', 'D', 'C'];
+const SLOT_CODES = ['KeyA', 'KeyS', 'KeyD', 'KeyF'];
+const SLOT_LABELS = ['A', 'S', 'D', 'F'];
+const OP_CODES = ['KeyJ', 'KeyK', 'KeyL', 'Semicolon'];
+const OP_LABELS = ['J', 'K', 'L', ';'];
+const OPS = ['+', '-', '*', '/'];
+const OP_SYMBOLS = ['+', '−', '×', '÷'];
+const DURATIONS = [30, 60, 120, 300];
+const $ = id => document.getElementById(id);
+
+// ---------- solver, pool, tiers (port of the Python reference) ----------
+
+function sols(xs, exprs, cost, out) {
+  const n = xs.length;
+  if (n === 1) {
+    if (xs[0] === 24 && (out.has(exprs[0]) ? out.get(exprs[0]) : 99) > cost) out.set(exprs[0], cost);
+    return;
+  }
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      const a = xs[i], b = xs[j], ea = exprs[i], eb = exprs[j];
+      const rest = [], rex = [];
+      for (let k = 0; k < n; k++) if (k !== i && k !== j) { rest.push(xs[k]); rex.push(exprs[k]); }
+      const lo = ea < eb ? ea : eb, hi = ea < eb ? eb : ea;
+      const c = [[a + b, '(' + lo + '+' + hi + ')', 1], [a * b, '(' + lo + '*' + hi + ')', 1]];
+      const aFirst = a > b || (a === b && ea >= eb);
+      const x = aFirst ? a : b, ex = aFirst ? ea : eb, y = aFirst ? b : a, ey = aFirst ? eb : ea;
+      c.push([x - y, '(' + ex + '-' + ey + ')', 2]);
+      if (y !== 0 && x % y === 0) c.push([x / y, '(' + ex + '/' + ey + ')', 3]);
+      for (const [v, e, k] of c) sols(rest.concat([v]), rex.concat([e]), cost + k + (v > 24 ? 2 : 0), out);
+    }
+  }
+}
+
+// POOL: "a,b,c,d" (sorted values) -> {tier, solution}. Built for 1 to 13; the 1 to 9 pool is the subset with max <= 9.
+const POOL = new Map();
+for (let a = 1; a <= 13; a++) for (let b = a; b <= 13; b++) for (let c = b; c <= 13; c++) for (let d = c; d <= 13; d++) {
+  const out = new Map();
+  sols([a, b, c, d], [a, b, c, d].map(String), 0, out);
+  if (!out.size) continue;
+  let m = 99, solution = '';
+  for (const [e, cost] of out) if (cost < m) { m = cost; solution = e; }
+  const score = m + (out.size <= 2 ? 1 : 0) - (out.size >= 10 ? 1 : 0);
+  POOL.set([a, b, c, d].join(','), { tier: score <= 3 ? 1 : score <= 5 ? 2 : 3, solution });
+}
+for (const range of [9, 13]) {
+  const counts = [0, 0, 0];
+  for (const [key, p] of POOL) if (+key.split(',')[3] <= range) counts[p.tier - 1]++;
+  console.log('range 1 to ' + range + ': pool ' + (counts[0] + counts[1] + counts[2]) + ', tiers ' + counts.join(' / '));
+}
+
+function formatSolution(e) {
+  return e.slice(1, -1).replace(/\*/g, '×').replace(/\//g, '÷').replace(/-/g, '−') + ' = 24';
+}
+
+// ---------- settings and storage ----------
+
+const settings = { duration: 120, range: 9, deal: 'random', tiers: [true, true, true] };
+
+function load(key, fallback) {
+  try { const v = JSON.parse(localStorage.getItem(key)); return v === null ? fallback : v; } catch (e) { return fallback; }
+}
+function save(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {}
+}
+
+{
+  const s = load('24game.settings', {});
+  if (DURATIONS.includes(s.duration)) settings.duration = s.duration;
+  if (s.range === 9 || s.range === 13) settings.range = s.range;
+  if (s.deal === 'deck' || s.deal === 'random') settings.deal = s.deal;
+  if (Array.isArray(s.tiers) && s.tiers.length === 3 && s.tiers.some(Boolean)) settings.tiers = s.tiers.map(Boolean);
+}
+
+function bestKey() {
+  return [settings.duration, settings.range, settings.deal, settings.tiers.map(t => t ? 1 : 0).join('')].join('|');
+}
+function getBest() {
+  const b = load('24game.best', {})[bestKey()];
+  return typeof b === 'number' ? b : null;
+}
+
+// ---------- dealing ----------
+
+function newDeck() {
+  const deck = [];
+  for (const suit of SUITS) for (let value = 1; value <= settings.range; value++) deck.push({ value, suit });
+  for (let i = deck.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [deck[i], deck[j]] = [deck[j], deck[i]];
+  }
+  return deck;
+}
+
+function handKey(cards) {
+  return cards.map(c => c.value).sort((a, b) => a - b).join(',');
+}
+
+function dealHand() {
+  for (;;) {
+    let cards;
+    if (settings.deal === 'deck') {
+      if (run.deck.length < 4) run.deck = newDeck();
+      cards = run.deck.splice(0, 4);
+    } else {
+      cards = newDeck().slice(0, 4);
+    }
+    const key = handKey(cards);
+    const info = POOL.get(key);
+    if (!info || !settings.tiers[info.tier - 1]) continue;
+    if (settings.deal === 'random' && key === run.lastKey) continue;
+    run.lastKey = key;
+    return { cards, info };
+  }
+}
+
+// ---------- run state ----------
+
+let screen = 'play';
+let run = null;
+
+function startRun() {
+  save('24game.settings', settings);
+  run = {
+    score: 0, deck: [], lastKey: '', log: [],
+    hand: null, info: null, handStart: 0,
+    slots: [null, null, null, null], sel: null, op: null,
+    wrong: false, revealing: false, revealTimer: 0,
+    endTime: performance.now() + settings.duration * 1000,
+    ticker: setInterval(tick, 100),
+  };
+  $('solution').textContent = '';
+  show('run');
+  nextHand();
+  tick();
+}
+
+function stopRun() {
+  clearInterval(run.ticker);
+  clearTimeout(run.revealTimer);
+}
+
+function nextHand() {
+  const h = dealHand();
+  run.hand = h.cards;
+  run.info = h.info;
+  run.handStart = performance.now();
+  resetHand();
+  renderRun();
+}
+
+function resetHand() {
+  run.slots = run.hand.map(card => ({ value: card.value, cards: [card] }));
+  run.sel = null;
+  run.op = null;
+  run.wrong = false;
+}
+
+function logHand(result) {
+  run.log.push({
+    hand: run.hand.map(c => c.value), ms: Math.round(performance.now() - run.handStart),
+    result, solution: run.info.solution,
+  });
+}
+
+function step(i, opIndex, j) {
+  const a = run.slots[i], b = run.slots[j];
+  const hi = Math.max(a.value, b.value), lo = Math.min(a.value, b.value);
+  let value;
+  if (opIndex === 0) value = a.value + b.value;
+  else if (opIndex === 1) value = hi - lo;
+  else if (opIndex === 2) value = a.value * b.value;
+  else {
+    if (lo === 0 || hi % lo !== 0) { animate('shake'); return; }
+    value = hi / lo;
+  }
+  run.slots[j] = { value, cards: a.cards.concat(b.cards) };
+  run.slots[i] = null;
+  run.sel = null;
+  run.op = null;
+  if (run.slots.filter(Boolean).length > 1) return;
+  if (value === 24) {
+    run.score++;
+    logHand('solved');
+    animate('flash');
+    nextHand();
+  } else {
+    run.wrong = true;
+  }
+}
+
+function skip() {
+  run.score--;
+  logHand('skipped');
+  resetHand();
+  run.revealing = true;
+  $('solution').textContent = formatSolution(run.info.solution);
+  renderRun();
+  run.revealTimer = setTimeout(() => {
+    run.revealing = false;
+    $('solution').textContent = '';
+    nextHand();
+  }, 1000);
+}
+
+function tick() {
+  const left = run.endTime - performance.now();
+  if (left <= 0) { finishRun(); return; }
+  $('timer').textContent = Math.ceil(left / 1000) + ' s';
+}
+
+function finishRun() {
+  stopRun();
+  const bests = load('24game.best', {});
+  const prev = typeof bests[bestKey()] === 'number' ? bests[bestKey()] : null;
+  if (prev === null || run.score > prev) { bests[bestKey()] = run.score; save('24game.best', bests); }
+  const stored = load('24game.log', []).concat(run.log.map(e => ({ hand: e.hand, ms: e.ms, result: e.result })));
+  save('24game.log', stored);
+  renderResults(prev);
+  show('results');
+}
+
+// ---------- rendering ----------
+
+function show(name) {
+  screen = name;
+  for (const id of ['play', 'run', 'results']) $(id).hidden = id !== name;
+  if (name === 'play') renderPlay();
+}
+
+function animate(cls) {
+  const el = $('board');
+  el.classList.remove('flash', 'shake');
+  void el.offsetWidth;
+  el.classList.add(cls);
+}
+
+// Card face. v1: a number tile. Poker card art replaces this function and renderSlot only.
+function renderCard(card, mini) {
+  const el = document.createElement('div');
+  el.className = mini ? 'mini' : 'card';
+  el.textContent = card.value;
+  return el;
+}
+
+// The only place a slot is drawn. slot is null (empty) or {value, cards}.
+function renderSlot(el, slot, selected, wrong) {
+  el.textContent = '';
+  el.className = 'slot' + (slot ? '' : ' empty') + (selected ? ' sel' : '') + (wrong ? ' wrong' : '');
+  if (!slot) return;
+  if (slot.cards.length === 1) { el.appendChild(renderCard(slot.cards[0], false)); return; }
+  const fan = document.createElement('div');
+  fan.className = 'fan';
+  slot.cards.forEach((card, i) => {
+    const mini = renderCard(card, true);
+    mini.style.transform = 'rotate(' + (i - (slot.cards.length - 1) / 2) * 14 + 'deg)';
+    fan.appendChild(mini);
+  });
+  const result = document.createElement('div');
+  result.className = 'card';
+  result.textContent = slot.value;
+  el.appendChild(fan);
+  el.appendChild(result);
+}
+
+const slotEls = [], opEls = [];
+for (let i = 0; i < 4; i++) {
+  const sc = document.createElement('div');
+  sc.className = 'cell';
+  sc.innerHTML = '<div class="slot"></div><div class="key">' + SLOT_LABELS[i] + '</div>';
+  $('slots').appendChild(sc);
+  slotEls.push(sc.firstChild);
+  const oc = document.createElement('div');
+  oc.className = 'cell';
+  oc.innerHTML = '<div class="op">' + OP_SYMBOLS[i] + '</div><div class="key">' + OP_LABELS[i] + '</div>';
+  $('ops').appendChild(oc);
+  opEls.push(oc.firstChild);
+}
+
+function renderRun() {
+  for (let i = 0; i < 4; i++) {
+    renderSlot(slotEls[i], run.slots[i], run.sel === i, run.wrong);
+    opEls[i].className = 'op' + (run.op === i ? ' sel' : '');
+  }
+  $('score').textContent = 'Score ' + run.score;
+  $('tier').textContent = 'Tier ' + run.info.tier + ' ' + '●'.repeat(run.info.tier) + '○'.repeat(3 - run.info.tier);
+}
+
+function choice(key, label, on) {
+  return '<span class="choice' + (on ? ' on' : '') + '"><kbd>' + key + '</kbd> ' + label + '</span>';
+}
+
+function renderPlay() {
+  $('optDuration').innerHTML = DURATIONS.map((d, i) => choice(i + 1, d, settings.duration === d)).join(' ');
+  $('optRange').innerHTML = '<kbd>R</kbd> ' +
+    [9, 13].map(r => '<span class="choice' + (settings.range === r ? ' on' : '') + '">1 to ' + r + '</span>').join(' ');
+  $('optDeal').innerHTML = '<kbd>D</kbd> ' +
+    ['random', 'deck'].map(d => '<span class="choice' + (settings.deal === d ? ' on' : '') + '">' + d + '</span>').join(' ');
+  $('optTiers').innerHTML = ['Q', 'W', 'E'].map((k, i) => choice(k, i + 1, settings.tiers[i])).join(' ');
+  const best = getBest();
+  $('best').textContent = 'Best for these settings: ' + (best === null ? 'none yet' : best);
+}
+
+function renderResults(prevBest) {
+  $('final').textContent = run.score;
+  $('resBest').textContent = prevBest === null ? 'First run with these settings.'
+    : run.score > prevBest ? 'New best. Previous best: ' + prevBest : 'Best: ' + prevBest;
+  const skipped = run.log.filter(e => e.result === 'skipped');
+  $('resSkipped').innerHTML = skipped.length
+    ? skipped.map(e => '<li>' + e.hand.join(' ') + ' &nbsp; ' + formatSolution(e.solution) + '</li>').join('')
+    : '<li class="muted">none</li>';
+  const slowest = run.log.filter(e => e.result === 'solved').sort((a, b) => b.ms - a.ms).slice(0, 3);
+  $('resSlowest').innerHTML = slowest.length
+    ? slowest.map(e => '<li>' + e.hand.join(' ') + ' &nbsp; ' + (e.ms / 1000).toFixed(1) + ' s</li>').join('')
+    : '<li class="muted">none</li>';
+}
+
+// ---------- input ----------
+
+function playKey(code) {
+  const d = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(code);
+  const t = ['KeyQ', 'KeyW', 'KeyE'].indexOf(code);
+  if (code === 'Enter') { startRun(); return; }
+  if (d >= 0) settings.duration = DURATIONS[d];
+  else if (code === 'KeyR') settings.range = settings.range === 9 ? 13 : 9;
+  else if (code === 'KeyD') settings.deal = settings.deal === 'random' ? 'deck' : 'random';
+  else if (t >= 0) {
+    settings.tiers[t] = !settings.tiers[t];
+    if (!settings.tiers.some(Boolean)) settings.tiers[t] = true;
+  } else return;
+  save('24game.settings', settings);
+  renderPlay();
+}
+
+function runKey(code) {
+  if (code === 'Escape') { stopRun(); show('play'); return; }
+  if (run.revealing) return;
+  if (code === 'KeyH') { skip(); return; }
+  const slot = SLOT_CODES.indexOf(code);
+  const op = OP_CODES.indexOf(code);
+  if (run.wrong) {
+    // Any key resets a wrong final value. A slot key then also counts as input below.
+    resetHand();
+    if (slot < 0) { renderRun(); return; }
+  }
+  if (code === 'Space') {
+    resetHand();
+  } else if (slot >= 0) {
+    if (!run.slots[slot]) return;
+    if (run.sel === null || run.op === null) run.sel = slot;
+    else if (slot !== run.sel) step(run.sel, run.op, slot);
+  } else if (op >= 0) {
+    if (run.sel === null) return;
+    run.op = op;
+  } else return;
+  renderRun();
+}
+
+function resultsKey(code) {
+  if (code === 'Enter') startRun();
+  else if (code === 'Escape') show('play');
+}
+
+document.addEventListener('keydown', e => {
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  const code = e.code === 'NumpadEnter' ? 'Enter' : e.code;
+  if (code === 'Space' || code === 'Enter') e.preventDefault();
+  if (screen === 'play') playKey(code);
+  else if (screen === 'run') runKey(code);
+  else resultsKey(code);
+});
+
+show('play');
+</script>
+</body>
+</html>
