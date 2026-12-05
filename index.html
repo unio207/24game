@@ -24,11 +24,16 @@
   /* play screen */
   .opt { display: flex; align-items: center; gap: 12px; margin: 10px 0; }
   .opt .name { width: 100px; color: #555; }
-  .choice { padding: 2px 10px; border: 1px solid transparent; border-radius: 6px; color: #777; }
+  .choice { padding: 2px 10px; border: 1px solid transparent; border-radius: 6px; color: #777; cursor: pointer; user-select: none; }
   .choice.on { border-color: #222; color: #222; background: #fff; font-weight: 600; }
-  #best, #start { margin-top: 24px; }
-  #start { font-size: 20px; }
-  #help { margin-top: 32px; font-size: 15px; }
+  #best, .start { margin-top: 24px; }
+  .start { font-size: 20px; }
+  #start { cursor: pointer; }
+  .keyrow { display: flex; align-items: center; gap: 12px; margin: 8px 0; }
+  .keyrow .name { width: 100px; color: #555; }
+  .bind { cursor: pointer; user-select: none; }
+  .bind.on kbd { border-color: #2a6fdb; color: #2a6fdb; }
+  #keyhelp { margin-top: 8px; font-size: 15px; }
 
   /* run screen */
   #hud { display: flex; justify-content: space-between; font-size: 22px; font-variant-numeric: tabular-nums; }
@@ -83,11 +88,12 @@
   <div class="opt"><span class="name">Dealing</span><span id="optDeal"></span></div>
   <div class="opt"><span class="name">Tiers</span><span id="optTiers"></span></div>
   <div id="best"></div>
-  <div id="start"><kbd>Enter</kbd> start</div>
-  <div id="help" class="muted">
-    In a run: <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> <kbd>F</kbd> pick a slot,
-    <kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd> <kbd>;</kbd> pick + &minus; &times; &divide;, then a second slot.<br>
-    <kbd>Space</kbd> reset hand, <kbd>H</kbd> skip (costs 1), <kbd>Esc</kbd> quit.
+  <div id="start" class="start"><kbd>Enter</kbd> start</div>
+  <h2>Keys</h2>
+  <div id="keys"></div>
+  <div id="keyhelp" class="muted">
+    Click a key, then press the new one. In a run: slot, operator, slot.
+    <kbd>Esc</kbd> quit and <kbd>Enter</kbd> start are fixed.
   </div>
 </div>
 
@@ -98,7 +104,7 @@
     <div id="ops"></div>
   </div>
   <div id="solution"></div>
-  <div id="runhelp" class="muted"><kbd>Space</kbd> reset &nbsp; <kbd>H</kbd> skip &nbsp; <kbd>Esc</kbd> quit</div>
+  <div id="runhelp" class="muted"></div>
 </div>
 
 <div id="results" class="screen" hidden>
@@ -109,17 +115,17 @@
   <ul id="resSkipped"></ul>
   <h2>Slowest solved</h2>
   <ul id="resSlowest"></ul>
-  <div id="start"><kbd>Enter</kbd> replay &nbsp; <kbd>Esc</kbd> settings</div>
+  <div class="start"><kbd>Enter</kbd> replay &nbsp; <kbd>Esc</kbd> settings</div>
 </div>
 
 <script>
 'use strict';
 
 const SUITS = ['S', 'H', 'D', 'C'];
-const SLOT_CODES = ['KeyA', 'KeyS', 'KeyD', 'KeyF'];
-const SLOT_LABELS = ['A', 'S', 'D', 'F'];
-const OP_CODES = ['KeyJ', 'KeyK', 'KeyL', 'Semicolon'];
-const OP_LABELS = ['J', 'K', 'L', ';'];
+// Bindable actions, in order: slots 1 to 4, + - * /, reset, skip. Each key is [event.code, label].
+const DEFAULT_KEYS = [['KeyA', 'A'], ['KeyS', 'S'], ['KeyD', 'D'], ['KeyF', 'F'],
+  ['KeyJ', 'J'], ['KeyK', 'K'], ['KeyL', 'L'], ['Semicolon', ';'], ['Space', 'Space'], ['KeyH', 'H']];
+const RESET = 8, SKIP = 9;
 const OPS = ['+', '-', '*', '/'];
 const OP_SYMBOLS = ['+', '−', '×', '÷'];
 const DURATIONS = [30, 60, 120, 300];
@@ -189,6 +195,14 @@ function save(key, value) {
   if (Array.isArray(s.tiers) && s.tiers.length === 3 && s.tiers.some(Boolean)) settings.tiers = s.tiers.map(Boolean);
 }
 
+let keys = DEFAULT_KEYS.map(k => k.slice());
+let rebinding = null; // index of the action waiting for a new key, or null
+{
+  const k = load('24game.keys', null);
+  if (Array.isArray(k) && k.length === 10 &&
+      k.every(x => Array.isArray(x) && typeof x[0] === 'string' && typeof x[1] === 'string')) keys = k;
+}
+
 function bestKey() {
   return [settings.duration, settings.range, settings.deal, settings.tiers.map(t => t ? 1 : 0).join('')].join('|');
 }
@@ -247,6 +261,9 @@ function startRun() {
     ticker: setInterval(tick, 100),
   };
   $('solution').textContent = '';
+  for (let i = 0; i < 4; i++) { slotKeyEls[i].textContent = keys[i][1]; opKeyEls[i].textContent = keys[4 + i][1]; }
+  $('runhelp').innerHTML = '<kbd>' + esc(keys[RESET][1]) + '</kbd> reset &nbsp; <kbd>' + esc(keys[SKIP][1]) +
+    '</kbd> skip &nbsp; <kbd>Esc</kbd> quit';
   show('run');
   nextHand();
   tick();
@@ -380,18 +397,20 @@ function renderSlot(el, slot, selected, wrong) {
   el.appendChild(result);
 }
 
-const slotEls = [], opEls = [];
+const slotEls = [], opEls = [], slotKeyEls = [], opKeyEls = [];
 for (let i = 0; i < 4; i++) {
   const sc = document.createElement('div');
   sc.className = 'cell';
-  sc.innerHTML = '<div class="slot"></div><div class="key">' + SLOT_LABELS[i] + '</div>';
+  sc.innerHTML = '<div class="slot"></div><div class="key"></div>';
   $('slots').appendChild(sc);
   slotEls.push(sc.firstChild);
+  slotKeyEls.push(sc.lastChild);
   const oc = document.createElement('div');
   oc.className = 'cell';
-  oc.innerHTML = '<div class="op">' + OP_SYMBOLS[i] + '</div><div class="key">' + OP_LABELS[i] + '</div>';
+  oc.innerHTML = '<div class="op">' + OP_SYMBOLS[i] + '</div><div class="key"></div>';
   $('ops').appendChild(oc);
   opEls.push(oc.firstChild);
+  opKeyEls.push(oc.lastChild);
 }
 
 function renderRun() {
@@ -403,17 +422,29 @@ function renderRun() {
   $('tier').textContent = 'Tier ' + run.info.tier + ' ' + '●'.repeat(run.info.tier) + '○'.repeat(3 - run.info.tier);
 }
 
-function choice(key, label, on) {
-  return '<span class="choice' + (on ? ' on' : '') + '"><kbd>' + key + '</kbd> ' + label + '</span>';
+function esc(t) {
+  return t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+}
+
+function choice(attr, label, on) {
+  return '<span class="choice' + (on ? ' on' : '') + '" ' + attr + '>' + label + '</span>';
+}
+
+function bind(i, name) {
+  return '<span class="bind' + (rebinding === i ? ' on' : '') + '" data-bind="' + i + '">' + name +
+    ' <kbd>' + (rebinding === i ? 'press a key' : esc(keys[i][1])) + '</kbd></span>';
 }
 
 function renderPlay() {
-  $('optDuration').innerHTML = DURATIONS.map((d, i) => choice(i + 1, d, settings.duration === d)).join(' ');
-  $('optRange').innerHTML = '<kbd>R</kbd> ' +
-    [9, 13].map(r => '<span class="choice' + (settings.range === r ? ' on' : '') + '">1 to ' + r + '</span>').join(' ');
-  $('optDeal').innerHTML = '<kbd>D</kbd> ' +
-    ['random', 'deck'].map(d => '<span class="choice' + (settings.deal === d ? ' on' : '') + '">' + d + '</span>').join(' ');
-  $('optTiers').innerHTML = ['Q', 'W', 'E'].map((k, i) => choice(k, i + 1, settings.tiers[i])).join(' ');
+  $('optDuration').innerHTML = DURATIONS.map(d => choice('data-duration="' + d + '"', d, settings.duration === d)).join(' ');
+  $('optRange').innerHTML = [9, 13].map(r => choice('data-range="' + r + '"', '1 to ' + r, settings.range === r)).join(' ');
+  $('optDeal').innerHTML = ['random', 'deck'].map(d => choice('data-deal="' + d + '"', d, settings.deal === d)).join(' ');
+  $('optTiers').innerHTML = [0, 1, 2].map(i => choice('data-tier="' + i + '"', i + 1, settings.tiers[i])).join(' ');
+  $('keys').innerHTML =
+    '<div class="keyrow"><span class="name">Slots</span>' + [0, 1, 2, 3].map(i => bind(i, i + 1)).join('') + '</div>' +
+    '<div class="keyrow"><span class="name">Operators</span>' + [0, 1, 2, 3].map(i => bind(4 + i, OP_SYMBOLS[i])).join('') + '</div>' +
+    '<div class="keyrow"><span class="name">Other</span>' + bind(RESET, 'reset') + bind(SKIP, 'skip') +
+    '<span class="choice" data-defaults>restore defaults</span></div>';
   const best = getBest();
   $('best').textContent = 'Best for these settings: ' + (best === null ? 'none yet' : best);
 }
@@ -434,33 +465,59 @@ function renderResults(prevBest) {
 
 // ---------- input ----------
 
-function playKey(code) {
-  const d = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(code);
-  const t = ['KeyQ', 'KeyW', 'KeyE'].indexOf(code);
-  if (code === 'Enter') { startRun(); return; }
-  if (d >= 0) settings.duration = DURATIONS[d];
-  else if (code === 'KeyR') settings.range = settings.range === 9 ? 13 : 9;
-  else if (code === 'KeyD') settings.deal = settings.deal === 'random' ? 'deck' : 'random';
-  else if (t >= 0) {
-    settings.tiers[t] = !settings.tiers[t];
-    if (!settings.tiers.some(Boolean)) settings.tiers[t] = true;
-  } else return;
-  save('24game.settings', settings);
+function playKey(code, key) {
+  if (rebinding === null) {
+    if (code === 'Enter') startRun();
+    return;
+  }
+  if (code !== 'Escape') {
+    if (code === 'Enter') return; // reserved
+    const label = code === 'Space' ? 'Space' : key.length === 1 ? key.toUpperCase() : code;
+    const other = keys.findIndex(k => k[0] === code);
+    if (other >= 0) keys[other] = keys[rebinding]; // already in use: swap the two
+    keys[rebinding] = [code, label];
+    save('24game.keys', keys);
+  }
+  rebinding = null;
   renderPlay();
 }
+
+$('play').addEventListener('click', e => {
+  const el = e.target.closest('[data-duration],[data-range],[data-deal],[data-tier],[data-bind],[data-defaults],#start');
+  if (!el) return;
+  const d = el.dataset;
+  if (el.id === 'start') { rebinding = null; startRun(); return; }
+  if (d.bind !== undefined) rebinding = rebinding === +d.bind ? null : +d.bind;
+  else {
+    rebinding = null;
+    if (d.duration) settings.duration = +d.duration;
+    else if (d.range) settings.range = +d.range;
+    else if (d.deal) settings.deal = d.deal;
+    else if (d.tier) {
+      settings.tiers[d.tier] = !settings.tiers[d.tier];
+      if (!settings.tiers.some(Boolean)) settings.tiers[d.tier] = true;
+    } else {
+      keys = DEFAULT_KEYS.map(k => k.slice());
+      save('24game.keys', keys);
+    }
+    save('24game.settings', settings);
+  }
+  renderPlay();
+});
 
 function runKey(code) {
   if (code === 'Escape') { stopRun(); show('play'); return; }
   if (run.revealing) return;
-  if (code === 'KeyH') { skip(); return; }
-  const slot = SLOT_CODES.indexOf(code);
-  const op = OP_CODES.indexOf(code);
+  const action = keys.findIndex(k => k[0] === code);
+  if (action === SKIP) { skip(); return; }
+  const slot = action >= 0 && action < 4 ? action : -1;
+  const op = action >= 4 && action < 8 ? action - 4 : -1;
   if (run.wrong) {
     // Any key resets a wrong final value. A slot key then also counts as input below.
     resetHand();
     if (slot < 0) { renderRun(); return; }
   }
-  if (code === 'Space') {
+  if (action === RESET) {
     resetHand();
   } else if (slot >= 0) {
     if (!run.slots[slot]) return;
@@ -481,8 +538,8 @@ function resultsKey(code) {
 document.addEventListener('keydown', e => {
   if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
   const code = e.code === 'NumpadEnter' ? 'Enter' : e.code;
-  if (code === 'Space' || code === 'Enter') e.preventDefault();
-  if (screen === 'play') playKey(code);
+  if (code === 'Space' || code === 'Enter' || rebinding !== null || keys.some(k => k[0] === code)) e.preventDefault();
+  if (screen === 'play') playKey(code, e.key);
   else if (screen === 'run') runKey(code);
   else resultsKey(code);
 });
