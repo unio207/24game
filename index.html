@@ -83,7 +83,7 @@
 
 <div id="play" class="screen">
   <h1>24 Trainer</h1>
-  <div class="opt"><span class="name">Duration</span><span id="optDuration"></span><span class="muted">seconds</span></div>
+  <div class="opt"><span class="name">Duration</span><span id="optDuration"></span></div>
   <div class="opt"><span class="name">Range</span><span id="optRange"></span></div>
   <div class="opt"><span class="name">Dealing</span><span id="optDeal"></span></div>
   <div class="opt"><span class="name">Tiers</span><span id="optTiers"></span></div>
@@ -128,7 +128,7 @@ const DEFAULT_KEYS = [['KeyA', 'A'], ['KeyS', 'S'], ['KeyD', 'D'], ['KeyF', 'F']
 const RESET = 8, SKIP = 9;
 const OPS = ['+', '-', '*', '/'];
 const OP_SYMBOLS = ['+', '−', '×', '÷'];
-const DURATIONS = [30, 60, 120, 300];
+const DURATIONS = [30, 60, 120, 300, 0]; // seconds; 0 = zen (endless, Esc ends the run)
 const $ = id => document.getElementById(id);
 
 // ---------- solver, pool, tiers (port of the Python reference) ----------
@@ -257,13 +257,13 @@ function startRun() {
     hand: null, info: null, handStart: 0,
     slots: [null, null, null, null], sel: null, op: null,
     wrong: false, revealing: false, revealTimer: 0,
-    endTime: performance.now() + settings.duration * 1000,
+    startTime: performance.now(), endTime: performance.now() + settings.duration * 1000,
     ticker: setInterval(tick, 100),
   };
   $('solution').textContent = '';
   for (let i = 0; i < 4; i++) { slotKeyEls[i].textContent = keys[i][1]; opKeyEls[i].textContent = keys[4 + i][1]; }
   $('runhelp').innerHTML = '<kbd>' + esc(keys[RESET][1]) + '</kbd> reset &nbsp; <kbd>' + esc(keys[SKIP][1]) +
-    '</kbd> skip &nbsp; <kbd>Esc</kbd> quit';
+    '</kbd> skip &nbsp; <kbd>Esc</kbd> ' + (settings.duration ? 'quit' : 'finish');
   show('run');
   nextHand();
   tick();
@@ -338,16 +338,23 @@ function skip() {
 }
 
 function tick() {
+  if (!settings.duration) { $('timer').textContent = clock(performance.now() - run.startTime); return; }
   const left = run.endTime - performance.now();
   if (left <= 0) { finishRun(); return; }
   $('timer').textContent = Math.ceil(left / 1000) + ' s';
+}
+
+function clock(ms) {
+  const sec = Math.floor(ms / 1000);
+  return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
 }
 
 function finishRun() {
   stopRun();
   const bests = load('24game.best', {});
   const prev = typeof bests[bestKey()] === 'number' ? bests[bestKey()] : null;
-  if (prev === null || run.score > prev) { bests[bestKey()] = run.score; save('24game.best', bests); }
+  // Zen runs have no best score.
+  if (settings.duration && (prev === null || run.score > prev)) { bests[bestKey()] = run.score; save('24game.best', bests); }
   const stored = load('24game.log', []).concat(run.log.map(e => ({ hand: e.hand, ms: e.ms, result: e.result })));
   save('24game.log', stored);
   renderResults(prev);
@@ -436,7 +443,7 @@ function bind(i, name) {
 }
 
 function renderPlay() {
-  $('optDuration').innerHTML = DURATIONS.map(d => choice('data-duration="' + d + '"', d, settings.duration === d)).join(' ');
+  $('optDuration').innerHTML = DURATIONS.map(d => choice('data-duration="' + d + '"', d ? d + ' s' : 'zen', settings.duration === d)).join(' ');
   $('optRange').innerHTML = [9, 13].map(r => choice('data-range="' + r + '"', '1 to ' + r, settings.range === r)).join(' ');
   $('optDeal').innerHTML = ['random', 'deck'].map(d => choice('data-deal="' + d + '"', d, settings.deal === d)).join(' ');
   $('optTiers').innerHTML = [0, 1, 2].map(i => choice('data-tier="' + i + '"', i + 1, settings.tiers[i])).join(' ');
@@ -446,12 +453,14 @@ function renderPlay() {
     '<div class="keyrow"><span class="name">Other</span>' + bind(RESET, 'reset') + bind(SKIP, 'skip') +
     '<span class="choice" data-defaults>restore defaults</span></div>';
   const best = getBest();
-  $('best').textContent = 'Best for these settings: ' + (best === null ? 'none yet' : best);
+  $('best').textContent = !settings.duration ? 'Zen: no timer. Esc ends the run.'
+    : 'Best for these settings: ' + (best === null ? 'none yet' : best);
 }
 
 function renderResults(prevBest) {
   $('final').textContent = run.score;
-  $('resBest').textContent = prevBest === null ? 'First run with these settings.'
+  $('resBest').textContent = !settings.duration ? 'Zen run, ' + clock(performance.now() - run.startTime)
+    : prevBest === null ? 'First run with these settings.'
     : run.score > prevBest ? 'New best. Previous best: ' + prevBest : 'Best: ' + prevBest;
   const skipped = run.log.filter(e => e.result === 'skipped');
   $('resSkipped').innerHTML = skipped.length
@@ -490,7 +499,7 @@ $('play').addEventListener('click', e => {
   if (d.bind !== undefined) rebinding = rebinding === +d.bind ? null : +d.bind;
   else {
     rebinding = null;
-    if (d.duration) settings.duration = +d.duration;
+    if (d.duration !== undefined) settings.duration = +d.duration;
     else if (d.range) settings.range = +d.range;
     else if (d.deal) settings.deal = d.deal;
     else if (d.tier) {
@@ -506,7 +515,10 @@ $('play').addEventListener('click', e => {
 });
 
 function runKey(code) {
-  if (code === 'Escape') { stopRun(); show('play'); return; }
+  if (code === 'Escape') {
+    if (settings.duration) { stopRun(); show('play'); } else finishRun();
+    return;
+  }
   if (run.revealing) return;
   const action = keys.findIndex(k => k[0] === code);
   if (action === SKIP) { skip(); return; }
