@@ -576,7 +576,7 @@ function runKey(code) {
     else if (slot !== run.sel) step(run.sel, run.op, slot);
   } else if (op >= 0) {
     if (run.sel === null) return;
-    run.op = op;
+    run.op = run.op === op ? null : op; // same operator again deselects it
   } else return;
   renderRun();
 }
