@@ -50,7 +50,10 @@
 
   /* run screen */
   #hud { display: flex; justify-content: space-between; font-size: 22px; font-variant-numeric: tabular-nums; }
-  #board { margin-top: 24px; padding: 76px 0 24px; border-radius: 12px; }
+  #board { position: relative; margin-top: 24px; padding: 76px 0 24px; border-radius: 12px; }
+  #count { display: none; position: absolute; inset: 0; align-items: center; justify-content: center; font-size: 120px; font-weight: 900; }
+  .counting #count { display: flex; }
+  .counting #slots, .counting #ops { visibility: hidden; }
   #slots, #ops { display: flex; justify-content: center; gap: 20px; }
   #ops { margin-top: 28px; }
   .cell { text-align: center; }
@@ -104,7 +107,11 @@
   /* results screen */
   #final { font-size: 56px; font-weight: 700; line-height: 1.1; }
   #results ul { margin: 0; padding-left: 20px; }
-  #results li { font-variant-numeric: tabular-nums; }
+  #results li, #stats li, #stats td { font-variant-numeric: tabular-nums; }
+  #stats ul { margin: 0; padding-left: 20px; }
+  #stats table { border-collapse: collapse; }
+  #stats th, #stats td { padding: 2px 28px 2px 0; text-align: left; }
+  #stats th { color: var(--label); font-weight: 400; }
 </style>
 </head>
 <body>
@@ -115,9 +122,11 @@
   <div class="opt"><span class="name">Range</span><span id="optRange"></span></div>
   <div class="opt"><span class="name">Dealing</span><span id="optDeal"></span></div>
   <div class="opt"><span class="name">Tiers</span><span id="optTiers"></span></div>
+  <div class="opt"><span class="name">Tier source</span><span id="optSource"></span><span id="sourceNote" class="muted"></span></div>
+  <div class="opt"><span class="name">Focus</span><span id="optFocus"></span><span id="focusNote" class="muted"></span></div>
   <div class="opt"><span class="name">Theme</span><span id="optTheme"></span></div>
   <div id="best"></div>
-  <div id="start" class="start"><kbd>Enter</kbd> start</div>
+  <div class="start"><span id="start"><kbd>Enter</kbd> start</span> &nbsp; <span class="choice" data-stats>stats and data</span></div>
   <h2>Keys</h2>
   <div id="keys"></div>
   <div id="keyhelp" class="muted">
@@ -131,6 +140,7 @@
   <div id="board">
     <div id="slots"></div>
     <div id="ops"></div>
+    <div id="count"></div>
   </div>
   <div id="solution"></div>
   <div id="runhelp" class="muted"></div>
@@ -144,17 +154,34 @@
   <ul id="resSkipped"></ul>
   <h2>Slowest solved</h2>
   <ul id="resSlowest"></ul>
-  <div class="start"><kbd>Enter</kbd> replay &nbsp; <kbd>Esc</kbd> settings</div>
+  <div class="start"><kbd>Enter</kbd> replay &nbsp; <span id="reviewHint"><kbd>R</kbd> review these hands &nbsp; </span><kbd>Esc</kbd> settings</div>
+</div>
+
+<div id="stats" class="screen" hidden>
+  <h1>Stats</h1>
+  <h2>By tier</h2>
+  <table id="statTiers"></table>
+  <h2>Scores for the current settings</h2>
+  <div id="statRuns"></div>
+  <h2>Weakest hands</h2>
+  <ul id="statWeak"></ul>
+  <h2>Data</h2>
+  <div><span class="choice on" id="exportBtn">export to file</span> <span class="choice on" id="importBtn">import from file</span>
+    <input type="file" id="importFile" accept=".json,application/json" hidden></div>
+  <div id="dataMsg" class="muted">Scores and history live in this browser, per address. Export here and import on another address to move them.</div>
+  <div class="start"><kbd>Esc</kbd> back</div>
 </div>
 
 <script>
 'use strict';
 
 const SUITS = ['S', 'H', 'D', 'C'];
-// Bindable actions, in order: slots 1 to 4, + - * /, reset, skip. Each key is [event.code, label].
+// Bindable actions, in order: slots 1 to 4, + - * /, reset, skip, undo. Each key is [event.code, label].
 const DEFAULT_KEYS = [['KeyA', 'A'], ['KeyS', 'S'], ['KeyD', 'D'], ['KeyF', 'F'],
-  ['KeyJ', 'J'], ['KeyK', 'K'], ['KeyL', 'L'], ['Semicolon', ';'], ['Space', 'Space'], ['KeyH', 'H']];
-const RESET = 8, SKIP = 9;
+  ['KeyJ', 'J'], ['KeyK', 'K'], ['KeyL', 'L'], ['Semicolon', ';'], ['Space', 'Space'], ['KeyH', 'H'], ['KeyG', 'G']];
+const RESET = 8, SKIP = 9, UNDO = 10;
+const LOG_CAP = 5000, RUNS_CAP = 2000;
+const STORE_KEYS = ['settings', 'keys', 'best', 'log', 'runs'];
 const OPS = ['+', '-', '*', '/'];
 const OP_SYMBOLS = ['+', '−', '×', '÷'];
 const DURATIONS = [30, 60, 120, 300, 0]; // seconds; 0 = zen (endless, Esc ends the run)
@@ -208,7 +235,8 @@ function formatSolution(e) {
 // ---------- settings and storage ----------
 
 const THEMES = ['light', 'dark', 'table'];
-const settings = { duration: 120, range: 9, deal: 'random', tiers: [true, true, true], theme: 'light' };
+// tierSource: 'heuristic' or 'mine' (tiers from your own logged times). focus: deal weak hands more often (random dealing).
+const settings = { duration: 120, range: 9, deal: 'random', tiers: [true, true, true], theme: 'light', tierSource: 'heuristic', focus: false };
 
 function load(key, fallback) {
   try { const v = JSON.parse(localStorage.getItem(key)); return v === null ? fallback : v; } catch (e) { return fallback; }
@@ -224,6 +252,8 @@ function save(key, value) {
   if (s.deal === 'deck' || s.deal === 'random') settings.deal = s.deal;
   if (Array.isArray(s.tiers) && s.tiers.length === 3 && s.tiers.some(Boolean)) settings.tiers = s.tiers.map(Boolean);
   if (THEMES.includes(s.theme)) settings.theme = s.theme;
+  if (s.tierSource === 'mine') settings.tierSource = 'mine';
+  settings.focus = s.focus === true;
   document.documentElement.dataset.theme = settings.theme;
 }
 
@@ -231,16 +261,69 @@ let keys = DEFAULT_KEYS.map(k => k.slice());
 let rebinding = null; // index of the action waiting for a new key, or null
 {
   const k = load('24game.keys', null);
-  if (Array.isArray(k) && k.length === 10 &&
-      k.every(x => Array.isArray(x) && typeof x[0] === 'string' && typeof x[1] === 'string')) keys = k;
+  if (Array.isArray(k) && (k.length === 10 || k.length === 11) &&
+      k.every(x => Array.isArray(x) && typeof x[0] === 'string' && typeof x[1] === 'string')) {
+    keys = k;
+    // saved before undo existed: add it on a free key
+    if (keys.length === 10) keys.push(keys.some(x => x[0] === 'KeyG') ? ['Backspace', 'Backspace'] : ['KeyG', 'G']);
+  }
 }
 
 function bestKey() {
-  return [settings.duration, settings.range, settings.deal, settings.tiers.map(t => t ? 1 : 0).join('')].join('|');
+  return [settings.duration, settings.range, settings.deal, settings.tiers.map(t => t ? 1 : 0).join('')].join('|') +
+    (settings.tierSource === 'mine' ? '|mine' : '') + (settings.focus && settings.deal === 'random' ? '|focus' : '');
 }
 function getBest() {
   const b = load('24game.best', {})[bestKey()];
   return typeof b === 'number' ? b : null;
+}
+
+// ---------- history: per-hand stats, personal tiers, weak-hand weights ----------
+
+// hist: hand key -> {n, skips, ms, cost} from the stored log. personal: hand key -> tier 1 to 3 from your own times.
+let hist = new Map(), personal = new Map(), meanMs = 0, calibrated = 0;
+
+function logKey(e) {
+  if (!e || !Array.isArray(e.hand)) return null;
+  const key = e.hand.slice().sort((a, b) => a - b).join(',');
+  return POOL.has(key) ? key : null;
+}
+
+function computeStats() {
+  hist = new Map(); personal = new Map();
+  let total = 0, solved = 0;
+  for (const e of load('24game.log', [])) {
+    const key = logKey(e);
+    if (!key) continue;
+    let h = hist.get(key);
+    if (!h) hist.set(key, h = { n: 0, skips: 0, ms: 0, cost: 0 });
+    h.n++;
+    if (e.result === 'solved') { h.ms += e.ms; total += e.ms; solved++; } else h.skips++;
+  }
+  meanMs = solved ? total / solved : 0;
+  // cost: average time per attempt, a skip counting as twice the overall mean solve time
+  for (const h of hist.values()) h.cost = (h.ms + h.skips * 2 * meanMs) / h.n;
+  // Personal tiers: hands played at least twice, split into thirds by cost. Needs 20 such hands.
+  const cal = [...hist].filter(([, h]) => h.n >= 2).sort((a, b) => a[1].cost - b[1].cost);
+  calibrated = cal.length;
+  if (cal.length >= 20) cal.forEach(([key], i) => personal.set(key, 1 + Math.floor(3 * i / cal.length)));
+}
+
+function tierOf(key) {
+  return settings.tierSource === 'mine' && personal.has(key) ? personal.get(key) : POOL.get(key).tier;
+}
+
+// Dealing weight for focus mode, 0.5 to 5: slow or often skipped hands are higher, unseen hands get 2.
+function weight(key) {
+  const h = hist.get(key);
+  if (!h || !meanMs) return 2;
+  return Math.min(3, Math.max(0.5, h.cost / meanMs)) + 2 * h.skips / h.n;
+}
+
+function availableHands() {
+  let n = 0;
+  for (const key of POOL.keys()) if (+key.split(',')[3] <= settings.range && settings.tiers[tierOf(key) - 1]) n++;
+  return n;
 }
 
 // ---------- dealing ----------
@@ -260,6 +343,7 @@ function handKey(cards) {
 }
 
 function dealHand() {
+  if (run.queue) { const cards = run.queue[run.qi++]; return { cards, key: handKey(cards) }; }
   for (;;) {
     let cards;
     if (settings.deal === 'deck') {
@@ -269,11 +353,14 @@ function dealHand() {
       cards = newDeck().slice(0, 4);
     }
     const key = handKey(cards);
-    const info = POOL.get(key);
-    if (!info || !settings.tiers[info.tier - 1]) continue;
-    if (settings.deal === 'random' && key === run.lastKey) continue;
-    run.lastKey = key;
-    return { cards, info };
+    if (!POOL.has(key) || !settings.tiers[tierOf(key) - 1]) continue;
+    if (settings.deal === 'random') {
+      if (run.recent.includes(key)) continue; // not one of the last few hands
+      if (settings.focus && Math.random() > (weight(key) / 5) ** 2) continue; // squared to sharpen the bias
+      run.recent.push(key);
+      if (run.recent.length > run.recentMax) run.recent.shift();
+    }
+    return { cards, key };
   }
 }
 
@@ -282,34 +369,65 @@ function dealHand() {
 let screen = 'play';
 let run = null;
 
-function startRun() {
+let lastReview = []; // hands (card arrays) skipped or slowest in the last finished run
+
+// queue: a list of hands to replay untimed (review). Without it, a normal timed or zen run.
+function startRun(queue) {
   save('24game.settings', settings);
+  computeStats();
+  const avail = availableHands();
+  if (!queue && !avail) { show('play'); $('best').textContent = 'No hands match these settings.'; return; }
   run = {
-    score: 0, deck: [], lastKey: '', log: [],
+    mode: queue ? 'review' : settings.duration ? 'timed' : 'zen', queue: queue || null, qi: 0,
+    score: 0, deck: [], recent: [], recentMax: Math.min(20, Math.floor(avail / 2)), log: [],
     hand: null, info: null, handStart: 0,
-    slots: [null, null, null, null], sel: null, op: null,
+    slots: [null, null, null, null], sel: null, op: null, history: [],
     wrong: false, revealing: false, revealTimer: 0,
-    startTime: performance.now(), endTime: performance.now() + settings.duration * 1000,
-    ticker: setInterval(tick, 100),
+    started: false, counting: 3, countTimer: 0, startTime: 0, endTime: 0, ticker: 0,
   };
   $('solution').textContent = '';
   for (let i = 0; i < 4; i++) { slotKeyEls[i].textContent = keys[i][1]; opKeyEls[i].textContent = keys[4 + i][1]; }
-  $('runhelp').innerHTML = '<kbd>' + esc(keys[RESET][1]) + '</kbd> reset &nbsp; <kbd>' + esc(keys[SKIP][1]) +
-    '</kbd> skip &nbsp; <kbd>Esc</kbd> ' + (settings.duration ? 'quit' : 'finish');
+  $('runhelp').innerHTML = '<kbd>' + esc(keys[RESET][1]) + '</kbd> reset &nbsp; <kbd>' + esc(keys[UNDO][1]) + '</kbd> undo &nbsp; <kbd>' +
+    esc(keys[SKIP][1]) + '</kbd> ' + (queue ? 'show answer' : 'skip') + ' &nbsp; <kbd>Esc</kbd> ' +
+    (run.mode === 'timed' ? 'quit' : run.mode === 'zen' ? 'finish' : 'back');
   show('run');
+  if (run.mode !== 'timed') { begin(); return; }
+  // 3-2-1 before timed runs, cards hidden
+  $('timer').textContent = settings.duration + ' s';
+  $('tier').textContent = '';
+  $('score').textContent = 'Score 0';
+  $('run').classList.add('counting');
+  countdown();
+}
+
+function countdown() {
+  if (run.counting === 0) { begin(); return; }
+  $('count').textContent = run.counting--;
+  run.countTimer = setTimeout(countdown, 700);
+}
+
+function begin() {
+  $('run').classList.remove('counting');
+  run.started = true;
+  run.startTime = performance.now();
+  run.endTime = run.startTime + settings.duration * 1000;
+  if (run.mode !== 'review') run.ticker = setInterval(tick, 100);
   nextHand();
-  tick();
+  if (run.mode !== 'review') tick();
 }
 
 function stopRun() {
   clearInterval(run.ticker);
   clearTimeout(run.revealTimer);
+  clearTimeout(run.countTimer);
+  $('run').classList.remove('counting');
 }
 
 function nextHand() {
+  if (run.queue && run.qi >= run.queue.length) { stopRun(); show('results'); return; }
   const h = dealHand();
   run.hand = h.cards;
-  run.info = h.info;
+  run.info = { tier: tierOf(h.key), solution: POOL.get(h.key).solution };
   run.handStart = performance.now();
   resetHand();
   renderRun();
@@ -320,11 +438,13 @@ function resetHand() {
   run.sel = null;
   run.op = null;
   run.wrong = false;
+  run.history = [];
 }
 
 function logHand(result) {
+  if (run.mode === 'review') return;
   run.log.push({
-    hand: run.hand.map(c => c.value), ms: Math.round(performance.now() - run.handStart),
+    cards: run.hand, hand: run.hand.map(c => c.value), ms: Math.round(performance.now() - run.handStart),
     result, solution: run.info.solution,
   });
 }
@@ -340,6 +460,7 @@ function step(i, opIndex, j) {
     if (lo === 0 || hi % lo !== 0) { animate('shake'); return; }
     value = hi / lo;
   }
+  run.history.push({ slots: run.slots.slice(), sel: i });
   run.slots[j] = { value, cards: a.cards.concat(b.cards) };
   run.slots[i] = null;
   run.sel = null;
@@ -366,11 +487,20 @@ function skip() {
     run.revealing = false;
     $('solution').textContent = '';
     nextHand();
-  }, 1000);
+  }, run.mode === 'review' ? 2000 : 1000);
+}
+
+function undo() {
+  const h = run.history.pop();
+  if (!h) return;
+  run.slots = h.slots;
+  run.sel = h.sel;
+  run.op = null;
+  run.wrong = false;
 }
 
 function tick() {
-  if (!settings.duration) { $('timer').textContent = clock(performance.now() - run.startTime); return; }
+  if (run.mode === 'zen') { $('timer').textContent = clock(performance.now() - run.startTime); return; }
   const left = run.endTime - performance.now();
   if (left <= 0) { finishRun(); return; }
   $('timer').textContent = Math.ceil(left / 1000) + ' s';
@@ -386,9 +516,16 @@ function finishRun() {
   const bests = load('24game.best', {});
   const prev = typeof bests[bestKey()] === 'number' ? bests[bestKey()] : null;
   // Zen runs have no best score.
-  if (settings.duration && (prev === null || run.score > prev)) { bests[bestKey()] = run.score; save('24game.best', bests); }
+  if (run.mode === 'timed') {
+    if (prev === null || run.score > prev) { bests[bestKey()] = run.score; save('24game.best', bests); }
+    const runs = load('24game.runs', []).concat([{ t: Date.now(), key: bestKey(), score: run.score }]);
+    save('24game.runs', runs.slice(-RUNS_CAP));
+  }
   const stored = load('24game.log', []).concat(run.log.map(e => ({ hand: e.hand, ms: e.ms, result: e.result })));
-  save('24game.log', stored);
+  save('24game.log', stored.slice(-LOG_CAP));
+  lastReview = run.log.filter(e => e.result === 'skipped')
+    .concat(run.log.filter(e => e.result === 'solved').sort((a, b) => b.ms - a.ms).slice(0, 3)).map(e => e.cards);
+  $('reviewHint').hidden = !lastReview.length;
   renderResults(prev);
   show('results');
 }
@@ -397,8 +534,9 @@ function finishRun() {
 
 function show(name) {
   screen = name;
-  for (const id of ['play', 'run', 'results']) $(id).hidden = id !== name;
-  if (name === 'play') renderPlay();
+  for (const id of ['play', 'run', 'results', 'stats']) $(id).hidden = id !== name;
+  if (name === 'play') { computeStats(); renderPlay(); }
+  if (name === 'stats') { computeStats(); renderStats(); }
 }
 
 function animate(cls) {
@@ -462,7 +600,8 @@ function renderRun() {
     renderSlot(slotEls[i], run.slots[i], run.sel === i, run.wrong);
     opEls[i].className = 'op' + (run.op === i ? ' sel' : '');
   }
-  $('score').textContent = 'Score ' + run.score;
+  if (run.mode === 'review') $('timer').textContent = 'Review ' + run.qi + ' / ' + run.queue.length;
+  $('score').textContent = run.mode === 'review' ? '' : 'Score ' + run.score;
   $('tier').textContent = 'Tier ' + run.info.tier + ' ' + '●'.repeat(run.info.tier) + '○'.repeat(3 - run.info.tier);
 }
 
@@ -484,11 +623,18 @@ function renderPlay() {
   $('optRange').innerHTML = [9, 13].map(r => choice('data-range="' + r + '"', '1 to ' + r, settings.range === r)).join(' ');
   $('optDeal').innerHTML = ['random', 'deck'].map(d => choice('data-deal="' + d + '"', d, settings.deal === d)).join(' ');
   $('optTiers').innerHTML = [0, 1, 2].map(i => choice('data-tier="' + i + '"', i + 1, settings.tiers[i])).join(' ');
+  $('optSource').innerHTML = [['heuristic', 'heuristic'], ['mine', 'my times']].map(([v, label]) =>
+    choice('data-source="' + v + '"', label, settings.tierSource === v)).join(' ');
+  $('sourceNote').textContent = personal.size ? personal.size + ' hands calibrated, the rest use the heuristic'
+    : 'needs 20 hands played twice, have ' + calibrated;
+  $('optFocus').innerHTML = [['off', 'even'], ['on', 'weak hands']].map(([v, label]) =>
+    choice('data-focus="' + v + '"', label, settings.focus === (v === 'on'))).join(' ');
+  $('focusNote').textContent = settings.focus && settings.deal === 'deck' ? 'random dealing only' : '';
   $('optTheme').innerHTML = THEMES.map(t => choice('data-theme="' + t + '"', t, settings.theme === t)).join(' ');
   $('keys').innerHTML =
     '<div class="keyrow"><span class="name">Slots</span>' + [0, 1, 2, 3].map(i => bind(i, i + 1)).join('') + '</div>' +
     '<div class="keyrow"><span class="name">Operators</span>' + [0, 1, 2, 3].map(i => bind(4 + i, OP_SYMBOLS[i])).join('') + '</div>' +
-    '<div class="keyrow"><span class="name">Other</span>' + bind(RESET, 'reset') + bind(SKIP, 'skip') +
+    '<div class="keyrow"><span class="name">Other</span>' + bind(RESET, 'reset') + bind(UNDO, 'undo') + bind(SKIP, 'skip') +
     '<span class="choice" data-defaults>restore defaults</span></div>';
   const best = getBest();
   $('best').textContent = !settings.duration ? 'Zen: no timer. Esc ends the run.'
@@ -497,7 +643,7 @@ function renderPlay() {
 
 function renderResults(prevBest) {
   $('final').textContent = run.score;
-  $('resBest').textContent = !settings.duration ? 'Zen run, ' + clock(performance.now() - run.startTime)
+  $('resBest').textContent = run.mode === 'zen' ? 'Zen run, ' + clock(performance.now() - run.startTime)
     : prevBest === null ? 'First run with these settings.'
     : run.score > prevBest ? 'New best. Previous best: ' + prevBest : 'Best: ' + prevBest;
   const skipped = run.log.filter(e => e.result === 'skipped');
@@ -509,6 +655,60 @@ function renderResults(prevBest) {
     ? slowest.map(e => '<li>' + e.hand.join(' ') + ' &nbsp; ' + (e.ms / 1000).toFixed(1) + ' s</li>').join('')
     : '<li class="muted">none</li>';
 }
+
+function renderStats() {
+  const tiers = [0, 1, 2].map(() => ({ n: 0, solved: 0, ms: 0 }));
+  const all = { n: 0, solved: 0, ms: 0 };
+  for (const e of load('24game.log', [])) {
+    const key = logKey(e);
+    if (!key) continue;
+    for (const t of [tiers[tierOf(key) - 1], all]) {
+      t.n++;
+      if (e.result === 'solved') { t.solved++; t.ms += e.ms; }
+    }
+  }
+  const row = (name, t) => '<tr><td>' + name + '</td><td>' + t.n + '</td><td>' +
+    (t.solved ? (t.ms / t.solved / 1000).toFixed(1) + ' s' : '-') + '</td><td>' +
+    (t.n ? Math.round(100 * (t.n - t.solved) / t.n) + '%' : '-') + '</td></tr>';
+  $('statTiers').innerHTML = '<tr><th>Tier</th><th>Hands</th><th>Avg solve</th><th>Skipped</th></tr>' +
+    tiers.map((t, i) => row(i + 1, t)).join('') + row('All', all);
+  const scores = load('24game.runs', []).filter(r => r && r.key === bestKey()).map(r => r.score);
+  const recent = scores.slice(-15);
+  $('statRuns').textContent = !settings.duration ? 'Zen runs are not scored.'
+    : !scores.length ? 'No runs recorded yet with the current settings.'
+    : scores.length + ' runs. Best ' + Math.max(...scores) + ', average of the last ' + recent.length + ': ' +
+      (recent.reduce((a, b) => a + b, 0) / recent.length).toFixed(1) + '. Most recent last: ' + recent.join(', ');
+  const weak = [...hist].filter(([, h]) => h.n >= 2).sort((a, b) => b[1].cost - a[1].cost).slice(0, 5);
+  $('statWeak').innerHTML = weak.length ? weak.map(([key, h]) => '<li>' + key.replace(/,/g, ' ') + ' &nbsp; ' +
+      (h.n > h.skips ? (h.ms / (h.n - h.skips) / 1000).toFixed(1) + ' s avg' : 'never solved') + ', skipped ' + h.skips + ' of ' + h.n +
+      ' &nbsp; ' + formatSolution(POOL.get(key).solution) + '</li>').join('')
+    : '<li class="muted">Shown once some hands have been played twice.</li>';
+}
+
+// ---------- export / import ----------
+
+$('exportBtn').addEventListener('click', () => {
+  const data = { app: '24game', version: 1 };
+  for (const k of STORE_KEYS) data[k] = load('24game.' + k, null);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+  a.download = '24game-data.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+$('importBtn').addEventListener('click', () => $('importFile').click());
+$('importFile').addEventListener('change', e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  file.text().then(text => {
+    const data = JSON.parse(text);
+    if (!data || data.app !== '24game') throw new Error('not a 24game export');
+    if (!confirm('Replace the scores, history, settings and keys in this browser with the imported file?')) return;
+    for (const k of STORE_KEYS) if (data[k] !== null && data[k] !== undefined) save('24game.' + k, data[k]);
+    location.reload();
+  }).catch(() => { $('dataMsg').textContent = 'Import failed: that file is not a 24 Trainer export.'; });
+  e.target.value = '';
+});
 
 // ---------- input ----------
 
@@ -530,16 +730,19 @@ function playKey(code, key) {
 }
 
 $('play').addEventListener('click', e => {
-  const el = e.target.closest('[data-duration],[data-range],[data-deal],[data-tier],[data-theme],[data-bind],[data-defaults],#start');
+  const el = e.target.closest('[data-duration],[data-range],[data-deal],[data-tier],[data-source],[data-focus],[data-theme],[data-bind],[data-defaults],[data-stats],#start');
   if (!el) return;
   const d = el.dataset;
   if (el.id === 'start') { rebinding = null; startRun(); return; }
+  if (d.stats !== undefined) { rebinding = null; show('stats'); return; }
   if (d.bind !== undefined) rebinding = rebinding === +d.bind ? null : +d.bind;
   else {
     rebinding = null;
     if (d.duration !== undefined) settings.duration = +d.duration;
     else if (d.range) settings.range = +d.range;
     else if (d.deal) settings.deal = d.deal;
+    else if (d.source) settings.tierSource = d.source;
+    else if (d.focus) settings.focus = d.focus === 'on';
     else if (d.theme) document.documentElement.dataset.theme = settings.theme = d.theme;
     else if (d.tier) {
       settings.tiers[d.tier] = !settings.tiers[d.tier];
@@ -555,11 +758,13 @@ $('play').addEventListener('click', e => {
 
 function runKey(code) {
   if (code === 'Escape') {
-    if (settings.duration) { stopRun(); show('play'); } else finishRun();
+    if (run.mode === 'zen') finishRun();
+    else { stopRun(); show(run.mode === 'review' ? 'results' : 'play'); }
     return;
   }
-  if (run.revealing) return;
+  if (!run.started || run.revealing) return;
   const action = keys.findIndex(k => k[0] === code);
+  if (action === UNDO) { undo(); renderRun(); return; } // also takes back a wrong final value
   if (action === SKIP) { skip(); return; }
   const slot = action >= 0 && action < 4 ? action : -1;
   const op = action >= 4 && action < 8 ? action - 4 : -1;
@@ -583,6 +788,7 @@ function runKey(code) {
 
 function resultsKey(code) {
   if (code === 'Enter') startRun();
+  else if (code === 'KeyR' && lastReview.length) startRun(lastReview);
   else if (code === 'Escape') show('play');
 }
 
@@ -592,6 +798,7 @@ document.addEventListener('keydown', e => {
   if (code === 'Space' || code === 'Enter' || rebinding !== null || keys.some(k => k[0] === code)) e.preventDefault();
   if (screen === 'play') playKey(code, e.key);
   else if (screen === 'run') runKey(code);
+  else if (screen === 'stats') { if (code === 'Escape') show('play'); }
   else resultsKey(code);
 });
 
